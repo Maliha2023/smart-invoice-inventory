@@ -1,0 +1,153 @@
+import io
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from .models import Order
+
+
+def generate_invoice_pdf(order: Order) -> bytes:
+    """Render a clean, itemized PDF invoice for the given Order using ReportLab."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        rightMargin=0.75 * inch,
+        leftMargin=0.75 * inch,
+        topMargin=0.75 * inch,
+        bottomMargin=0.75 * inch,
+    )
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "InvoiceTitle",
+        parent=styles["Heading1"],
+        fontSize=22,
+        textColor=colors.HexColor("#1E293B"),
+        spaceAfter=4,
+    )
+    subtitle_style = ParagraphStyle(
+        "InvoiceSubtitle",
+        parent=styles["Normal"],
+        fontSize=10,
+        textColor=colors.HexColor("#64748B"),
+    )
+    section_label = ParagraphStyle(
+        "SectionLabel",
+        parent=styles["Normal"],
+        fontSize=9,
+        textColor=colors.HexColor("#64748B"),
+        spaceAfter=2,
+    )
+    normal_bold = ParagraphStyle(
+        "NormalBold",
+        parent=styles["Normal"],
+        fontSize=10,
+        textColor=colors.HexColor("#0F172A"),
+    )
+
+    elements = []
+
+    # Header
+    elements.append(Paragraph("SMART INVOICE & INVENTORY", title_style))
+    elements.append(Paragraph("Official Sales Invoice", subtitle_style))
+    elements.append(Spacer(1, 0.25 * inch))
+
+    # Invoice & Customer metadata table
+    issued_by = order.created_by.username if order.created_by else "System"
+    meta_data = [
+        [
+            Paragraph("<b>BILL TO</b>", section_label),
+            Paragraph("<b>INVOICE DETAILS</b>", section_label),
+        ],
+        [
+            Paragraph(
+                f"<b>{order.customer_name}</b><br/>{order.customer_email or 'N/A'}",
+                normal_bold,
+            ),
+            Paragraph(
+                f"<b>Invoice #:</b> {order.invoice_number}<br/>"
+                f"<b>Date:</b> {order.created_at.strftime('%Y-%m-%d %H:%M UTC')}<br/>"
+                f"<b>Status:</b> {order.status}<br/>"
+                f"<b>Issued By:</b> {issued_by}",
+                normal_bold,
+            ),
+        ],
+    ]
+    meta_table = Table(meta_data, colWidths=[3.5 * inch, 3.5 * inch])
+    meta_table.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    elements.append(meta_table)
+    elements.append(Spacer(1, 0.25 * inch))
+
+    # Line items table
+    table_data = [["#", "Product", "Unit Price", "Qty", "Line Total"]]
+    for idx, item in enumerate(order.items.all(), start=1):
+        table_data.append(
+            [
+                str(idx),
+                item.product_name,
+                f"${item.unit_price:,.2f}",
+                str(item.quantity),
+                f"${item.line_total:,.2f}",
+            ]
+        )
+
+    table_data.append(["", "", "", "TOTAL", f"${order.total_amount:,.2f}"])
+
+    items_table = Table(
+        table_data,
+        colWidths=[0.45 * inch, 3.35 * inch, 1.15 * inch, 0.75 * inch, 1.3 * inch],
+        repeatRows=1,
+    )
+    items_table.setStyle(
+        TableStyle(
+            [
+                # Header row
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E293B")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, 0), 10),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
+                ("TOPPADDING", (0, 0), (-1, 0), 8),
+                # Body rows
+                ("FONTSIZE", (0, 1), (-1, -2), 9.5),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F8FAFC")]),
+                ("BOTTOMPADDING", (0, 1), (-1, -2), 6),
+                ("TOPPADDING", (0, 1), (-1, -2), 6),
+                ("GRID", (0, 0), (-1, -2), 0.5, colors.HexColor("#CBD5E1")),
+                # Alignments
+                ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+                # Total row
+                ("FONTNAME", (3, -1), (-1, -1), "Helvetica-Bold"),
+                ("FONTSIZE", (3, -1), (-1, -1), 11),
+                ("TEXTCOLOR", (3, -1), (-1, -1), colors.HexColor("#0F172A")),
+                ("LINEABOVE", (3, -1), (-1, -1), 1.5, colors.HexColor("#1E293B")),
+                ("TOPPADDING", (0, -1), (-1, -1), 10),
+            ]
+        )
+    )
+    elements.append(items_table)
+    elements.append(Spacer(1, 0.4 * inch))
+
+    # Footer
+    elements.append(
+        Paragraph(
+            "Thank you for your business! Generated by Smart Invoice & Inventory Management System.",
+            subtitle_style,
+        )
+    )
+
+    doc.build(elements)
+    pdf_bytes = buffer.getvalue()
+    buffer.close()
+    return pdf_bytes
