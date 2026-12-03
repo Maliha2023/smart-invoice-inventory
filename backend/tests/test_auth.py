@@ -41,3 +41,12 @@ def test_register_and_login_jwt(api_client):
 def test_unauthenticated_access_rejected(api_client):
     res = api_client.get(reverse("auth-me"))
     assert res.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_health_endpoints(api_client):
+    root_res = api_client.get("/")
+    api_res = api_client.get("/api/health/")
+    assert root_res.status_code == status.HTTP_200_OK
+    assert root_res.json()["status"] == "ok"
+    assert api_res.status_code == status.HTTP_200_OK
+    assert api_res.json()["status"] == "ok"

@@ -37,6 +37,9 @@ ALLOWED_HOSTS = _split_env_list(
     "DJANGO_ALLOWED_HOSTS",
     "localhost,127.0.0.1,backend",
 )
+render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
+if render_host and render_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(render_host)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -88,10 +91,12 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 
 def _build_database_config() -> dict:
+    sqlite_path = Path(os.getenv("SQLITE_PATH", str(BASE_DIR / "db.sqlite3")))
+
     if os.getenv("USE_SQLITE", "0") == "1":
         return {
             "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
+            "NAME": sqlite_path,
         }
 
     database_url = os.getenv("DATABASE_URL")
@@ -126,7 +131,7 @@ def _build_database_config() -> dict:
 
     return {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": sqlite_path,
     }
 
 
